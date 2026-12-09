@@ -219,6 +219,11 @@
   color: var(--primary);
 }
 
+.requirementsHint {
+  margin-top: calc(var(--spaceL) * -1);
+  color: var(--textBody);
+}
+
 .contactLinks {
   display: flex;
   flex-wrap: wrap;

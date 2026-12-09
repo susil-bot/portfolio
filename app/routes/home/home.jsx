@@ -5,6 +5,7 @@ import { About } from './about';
 import { Intro } from './intro';
 import { Profile } from './profile';
 import { ProjectSummary } from './project-summary';
+import { Services } from './services.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import config from '~/config.json';
 import styles from './home.module.css';
@@ -41,6 +42,7 @@ export const Home = () => {
   const [scrollIndicatorHidden, setScrollIndicatorHidden] = useState(false);
   const intro = useRef();
   const about = useRef();
+  const services = useRef();
   const details = useRef();
   const projectElements = useRef(new Map());
 
@@ -59,6 +61,7 @@ export const Home = () => {
     const sections = [
       intro.current,
       about.current,
+      services.current,
       ...projectSummaries.map(project => projectElements.current.get(project.id)),
       details.current,
     ].filter(Boolean);
@@ -108,6 +111,12 @@ export const Home = () => {
         id="about"
         sectionRef={about}
         visible={visibleSections.includes('about')}
+      />
+
+      <Services
+        id="services"
+        sectionRef={services}
+        visible={visibleSections.includes('services')}
       />
 
       {projectSummaries.map((project, index) => (

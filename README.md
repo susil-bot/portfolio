@@ -37,7 +37,13 @@ npm run deploy
 
 ## Notes
 
-The contact page uses direct email and social links, so AWS SES credentials are not required.
+The contact form sends email through EmailJS. Its free plan currently includes 200 requests per month. To configure it:
+
+1. Create a free account at [EmailJS](https://www.emailjs.com/) and connect your email service.
+2. Keep your template's existing requirements variable (`message` or `notes`). The form sends the project requirements using both names, plus `name`, `email`, `reply_to`, and `phone`. Set the recipient to your email address and use `{{reply_to}}` for Reply-To.
+3. Copy `.env.example` to `.env` and fill in the service ID, template ID, and public key from EmailJS.
+4. Add the same three `VITE_EMAILJS_*` variables to the Cloudflare Pages build environment, then redeploy. These values are public browser configuration; never put an EmailJS private key there.
+5. In EmailJS, restrict allowed origins to your deployed site and local development origin.
 
 ## FAQs
 
