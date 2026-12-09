@@ -8,118 +8,11 @@ import { Section } from '~/components/section';
 import { Text } from '~/components/text';
 import { tokens } from '~/components/theme-provider/theme';
 import { Transition } from '~/components/transition';
-import { Form, useActionData, useNavigation } from '@remix-run/react';
-import { json } from '@remix-run/cloudflare';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { cssProps, msToNum, numToMs } from '~/utils/style';
 import { baseMeta } from '~/utils/meta';
 import config from '~/config.json';
 import styles from './contact.module.css';
-
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function getEnv(context) {
-  return context?.cloudflare?.env || context?.env || {};
-}
-
-function getString(formData, key) {
-  return String(formData.get(key) || '').trim();
-}
-
-function escapeHtml(value) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
-function validateMessage({ name, email, phone, notes }) {
-  const errors = {};
-
-  if (!name) errors.name = 'Please enter your name';
-  if (!email) {
-    errors.email = 'Please enter your email';
-  } else if (!emailPattern.test(email)) {
-    errors.email = 'Please enter a valid email';
-  }
-  if (!phone) errors.phone = 'Please enter your phone number';
-  if (!notes) errors.notes = 'Please add a short note';
-
-  return errors;
-}
-
-async function sendContactEmail({ env, message }) {
-  const apiKey = env.RESEND_API_KEY;
-
-  if (!apiKey) {
-    throw new Error('Missing RESEND_API_KEY');
-  }
-
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: 'Portfolio Contact <onboarding@resend.dev>',
-      to: 'sobhanasusil064@gmail.com',
-      reply_to: `${message.name} <${message.email}>`,
-      subject: `Portfolio contact from ${message.name}`,
-      html: `
-        <h2>New portfolio contact message</h2>
-        <p><strong>Name:</strong> ${escapeHtml(message.name)}</p>
-        <p><strong>Email:</strong> ${escapeHtml(message.email)}</p>
-        <p><strong>Phone:</strong> ${escapeHtml(message.phone)}</p>
-        <p><strong>Notes:</strong></p>
-        <p>${escapeHtml(message.notes).replace(/\n/g, '<br />')}</p>
-      `,
-    }),
-  });
-
-  if (!response.ok) {
-    const details = await response.text();
-    throw new Error(`Resend email failed: ${details}`);
-  }
-}
-
-export async function action({ request, context }) {
-  const formData = await request.formData();
-  const botField = getString(formData, 'company');
-
-  if (botField) {
-    return json({ success: true });
-  }
-
-  const message = {
-    name: getString(formData, 'name'),
-    email: getString(formData, 'email'),
-    phone: getString(formData, 'phone'),
-    notes: getString(formData, 'notes'),
-  };
-  const errors = validateMessage(message);
-
-  if (Object.keys(errors).length) {
-    return json({ success: false, errors, values: message }, { status: 400 });
-  }
-
-  try {
-    await sendContactEmail({ env: getEnv(context), message });
-    return json({ success: true });
-  } catch (error) {
-    console.error('Contact form error:', error?.message || error);
-    return json(
-      {
-        success: false,
-        errors: { form: error?.message || 'Unknown error' },
-        values: message,
-      },
-      { status: 500 }
-    );
-  }
-}
 
 export const meta = () => {
   return baseMeta({
@@ -130,29 +23,63 @@ export const meta = () => {
 
 export const Contact = () => {
   const initDelay = tokens.base.durationS;
-  const actionData = useActionData();
-  const navigation = useNavigation();
-  const isSubmitting = navigation.state === 'submitting';
+  const [notice, setNotice] = useState('');
+  const [status, setStatus] = useState('idle');
   const [values, setValues] = useState({
     name: '',
     email: '',
     phone: '',
-    notes: '',
+    requirements: '',
   });
-
-  useEffect(() => {
-    if (actionData?.values) {
-      setValues(actionData.values);
-    }
-
-    if (actionData?.success) {
-      setValues({ name: '', email: '', phone: '', notes: '' });
-    }
-  }, [actionData]);
 
   const handleChange = event => {
     const { name, value } = event.currentTarget;
     setValues(currentValues => ({ ...currentValues, [name]: value }));
+  };
+
+  const handleSubmit = async event => {
+    event.preventDefault();
+    const { VITE_EMAILJS_SERVICE_ID, VITE_EMAILJS_TEMPLATE_ID, VITE_EMAILJS_PUBLIC_KEY } =
+      import.meta.env;
+
+    if (!VITE_EMAILJS_SERVICE_ID || !VITE_EMAILJS_TEMPLATE_ID || !VITE_EMAILJS_PUBLIC_KEY) {
+      setStatus('error');
+      setNotice('The contact form is not configured yet. Please email me directly.');
+      return;
+    }
+
+    setStatus('sending');
+    setNotice('');
+
+    try {
+      const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: VITE_EMAILJS_SERVICE_ID,
+          template_id: VITE_EMAILJS_TEMPLATE_ID,
+          user_id: VITE_EMAILJS_PUBLIC_KEY,
+          template_params: {
+            name: values.name,
+            email: values.email,
+            reply_to: values.email,
+            phone: values.phone,
+            // Support both the existing template and the notes field discussed earlier.
+            message: values.requirements,
+            notes: values.requirements,
+          },
+        }),
+      });
+
+      if (!response.ok) throw new Error('EmailJS request failed');
+
+      setStatus('success');
+      setNotice('Message sent. I’ll get back to you soon.');
+      setValues({ name: '', email: '', phone: '', requirements: '' });
+    } catch {
+      setStatus('error');
+      setNotice('Message could not be sent. Please try again or email me directly.');
+    }
   };
 
   return (
@@ -174,14 +101,7 @@ export const Contact = () => {
               data-status={status}
               style={getDelay(tokens.base.durationXS, initDelay, 0.4)}
             />
-            <Form method="post" className={styles.fields}>
-              <input
-                className={styles.botkiller}
-                type="text"
-                name="company"
-                tabIndex={-1}
-                autoComplete="off"
-              />
+            <form className={styles.fields} onSubmit={handleSubmit}>
               <Input
                 className={styles.input}
                 data-status={status}
@@ -191,7 +111,6 @@ export const Contact = () => {
                 autoComplete="name"
                 value={values.name}
                 onChange={handleChange}
-                error={actionData?.errors?.name}
                 required
               />
               <Input
@@ -204,7 +123,6 @@ export const Contact = () => {
                 autoComplete="email"
                 value={values.email}
                 onChange={handleChange}
-                error={actionData?.errors?.email}
                 required
               />
               <Input
@@ -217,7 +135,6 @@ export const Contact = () => {
                 autoComplete="tel"
                 value={values.phone}
                 onChange={handleChange}
-                error={actionData?.errors?.phone}
                 required
               />
               <Input
@@ -225,37 +142,40 @@ export const Contact = () => {
                 className={styles.input}
                 data-status={status}
                 style={getDelay(tokens.base.durationM, initDelay)}
-                label="Notes"
-                name="notes"
-                value={values.notes}
+                label="Project requirements"
+                name="requirements"
+                value={values.requirements}
                 onChange={handleChange}
-                error={actionData?.errors?.notes}
                 required
                 maxLength={1200}
               />
-              {!!actionData?.errors?.form && (
-                <Text className={styles.formError} role="alert" size="s" as="p">
-                  {actionData.errors.form}
-                </Text>
-              )}
-              {!!actionData?.success && (
-                <Text className={styles.formSuccess} role="status" size="s" as="p">
-                  Message sent. I’ll get back to you soon.
+              <Text className={styles.requirementsHint} size="s" as="p">
+                Include the service you need, key features, preferred timeline, and any
+                useful links or context.
+              </Text>
+              {!!notice && (
+                <Text
+                  className={status === 'error' ? styles.formError : styles.formSuccess}
+                  role={status === 'error' ? 'alert' : 'status'}
+                  size="s"
+                  as="p"
+                >
+                  {notice}
                 </Text>
               )}
               <Button
                 className={styles.button}
                 data-status={status}
-                data-sending={isSubmitting}
+                data-sending={status === 'sending'}
                 style={getDelay(tokens.base.durationM, initDelay)}
                 icon="send"
-                loading={isSubmitting}
+                loading={status === 'sending'}
                 loadingText="Sending"
-                disabled={isSubmitting}
+                disabled={status === 'sending'}
               >
                 Submit
               </Button>
-            </Form>
+            </form>
             <Text
               className={styles.input}
               data-status={status}
