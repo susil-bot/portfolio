@@ -8,11 +8,25 @@ import { Section } from '~/components/section';
 import { Text } from '~/components/text';
 import { tokens } from '~/components/theme-provider/theme';
 import { Transition } from '~/components/transition';
+import { useLoaderData } from '@remix-run/react';
+import { json } from '@remix-run/cloudflare';
 import { useState } from 'react';
 import { cssProps, msToNum, numToMs } from '~/utils/style';
 import { baseMeta } from '~/utils/meta';
 import config from '~/config.json';
 import styles from './contact.module.css';
+
+export async function loader({ context }) {
+  const env = context?.cloudflare?.env || context?.env || {};
+
+  return json({
+    emailJs: {
+      serviceId: env.VITE_EMAILJS_SERVICE_ID || '',
+      templateId: env.VITE_EMAILJS_TEMPLATE_ID || '',
+      publicKey: env.VITE_EMAILJS_PUBLIC_KEY || '',
+    },
+  });
+}
 
 export const meta = () => {
   return baseMeta({
@@ -23,6 +37,7 @@ export const meta = () => {
 
 export const Contact = () => {
   const initDelay = tokens.base.durationS;
+  const { emailJs } = useLoaderData();
   const [notice, setNotice] = useState('');
   const [status, setStatus] = useState('idle');
   const [values, setValues] = useState({
@@ -39,10 +54,11 @@ export const Contact = () => {
 
   const handleSubmit = async event => {
     event.preventDefault();
-    const { VITE_EMAILJS_SERVICE_ID, VITE_EMAILJS_TEMPLATE_ID, VITE_EMAILJS_PUBLIC_KEY } =
-      import.meta.env;
+    const serviceId = emailJs.serviceId || import.meta.env.VITE_EMAILJS_SERVICE_ID;
+    const templateId = emailJs.templateId || import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
+    const publicKey = emailJs.publicKey || import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
 
-    if (!VITE_EMAILJS_SERVICE_ID || !VITE_EMAILJS_TEMPLATE_ID || !VITE_EMAILJS_PUBLIC_KEY) {
+    if (!serviceId || !templateId || !publicKey) {
       setStatus('error');
       setNotice('The contact form is not configured yet. Please email me directly.');
       return;
@@ -56,9 +72,9 @@ export const Contact = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          service_id: VITE_EMAILJS_SERVICE_ID,
-          template_id: VITE_EMAILJS_TEMPLATE_ID,
-          user_id: VITE_EMAILJS_PUBLIC_KEY,
+          service_id: serviceId,
+          template_id: templateId,
+          user_id: publicKey,
           template_params: {
             name: values.name,
             email: values.email,
